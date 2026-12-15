@@ -1,0 +1,47 @@
+name: Extract
+# Manual only. Normalized facts are committed to published/; raw tables leave the runner only encrypted.
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: extract
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test PalworldAtlas.slnx --configuration Release
+      - run: scripts/install-steamcmd.sh "$RUNNER_TEMP/steamcmd"
+      - id: build
+        run: |
+          id="$(scripts/query-build-id.sh "$RUNNER_TEMP/steamcmd/steamcmd.sh")"
+          test -n "$id"
+          echo "id=$id" | tee -a "$GITHUB_OUTPUT"
+      - run: scripts/download-server.sh "$RUNNER_TEMP/steamcmd/steamcmd.sh" "$RUNNER_TEMP/server"
+      - name: Dump tables
+        env:
+          DUMP_KEY: ${{ secrets.DUMP_KEY }}
+        run: |
+          test -n "$DUMP_KEY"
+          dotnet run --project src/PalworldAtlas.Extractor -c Release --no-build -- dump \
+            --pak-dir "$RUNNER_TEMP/server/Pal/Content/Paks" --output "$RUNNER_TEMP/dump"
+          tar -cJf - -C "$RUNNER_TEMP/dump" . \
+            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DUMP_KEY -out dump.tar.xz.enc
+          ls -l dump.tar.xz.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dump-${{ steps.build.outputs.id }}
+          path: dump.tar.xz.enc
+          retention-days: 3
+      - name: Publish normalized data
+        run: |
+          mkdir -p published
+          dotnet run --project src/PalworldAtlas.Extractor -c Release --no-build -- publish \
+            --pak-dir "$RUNNER_TEMP/server/Pal/Content/Paks" --output published --build-id "${{ steps.build.outputs.id }}"
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add published
+          git diff --cached --quiet || { git commit -m "data: build ${{ steps.build.outputs.id }}"; git push; }
