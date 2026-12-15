@@ -134,6 +134,8 @@ internal sealed class PakWorkspace : IDisposable
         return key.Contains("/DataTable/", StringComparison.OrdinalIgnoreCase)
             // Quest rows only point at blueprints; the text ids, rewards and next quest live there.
             || key.Contains("/Blueprint/Quest/", StringComparison.OrdinalIgnoreCase)
+            || key.Contains("BossBattle", StringComparison.OrdinalIgnoreCase) && key.Contains("/Blueprint/", StringComparison.OrdinalIgnoreCase)
+            || key.Contains("BossTower", StringComparison.OrdinalIgnoreCase)
             || Path.GetFileName(key).StartsWith("DT_", StringComparison.OrdinalIgnoreCase);
     }
 
