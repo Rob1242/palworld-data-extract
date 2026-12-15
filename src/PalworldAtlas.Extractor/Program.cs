@@ -35,6 +35,7 @@ internal static class Program
                 "publish" => Publish(pakDirectory, mappings, buildId, Required(options, "output"),
                     options.GetValueOrDefault("game-version"), options.GetValueOrDefault("previous-manifest")),
                 "dump" => Dump(pakDirectory, mappings, Required(options, "output")),
+                "placements" => Placements(pakDirectory, mappings, Required(options, "output")),
                 _ => throw new ArgumentException($"Unknown command '{command}'"),
             };
         }
@@ -71,6 +72,14 @@ internal static class Program
         return written > 0 ? 0 : 2;
     }
 
+    private static int Placements(string pakDirectory, string? mappings, string output)
+    {
+        using var workspace = new PakWorkspace(pakDirectory, mappings);
+        var (written, failed) = workspace.DumpPlacements(output);
+        Console.WriteLine($"Dumped {written} placements, {failed} failed");
+        return written > 0 ? 0 : 2;
+    }
+
     private static Dictionary<string, string> ParseOptions(string[] args)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -98,5 +107,6 @@ internal static class Program
         publish --pak-dir PATH --output DIR --build-id ID [--mappings FILE]
                 [--game-version VERSION] [--previous-manifest FILE]
         dump    --pak-dir PATH --output DIR [--mappings FILE]
+        placements --pak-dir PATH --output DIR [--mappings FILE]
         """);
 }

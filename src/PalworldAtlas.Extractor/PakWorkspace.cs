@@ -3,7 +3,9 @@ using CUE4Parse.Compression;
 using CUE4Parse.FileProvider;
 using CUE4Parse.MappingsProvider;
 using CUE4Parse.MappingsProvider.Usmap;
+using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Engine;
+using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Versions;
 using Newtonsoft.Json;
 using Serilog;
@@ -122,6 +124,53 @@ internal sealed class PakWorkspace : IDisposable
             }
         }
         File.WriteAllLines(Path.Combine(outputDirectory, "failures.txt"), failures);
+        return (written, failures.Count);
+    }
+
+    // Writes one JSON line per blueprint actor placed in the main world: cell, class, name, location, properties.
+    public (int Written, int Failed) DumpPlacements(string outputDirectory)
+    {
+        Directory.CreateDirectory(outputDirectory);
+        var failures = new List<string>();
+        var written = 0;
+        using var writer = new StreamWriter(Path.Combine(outputDirectory, "placements.jsonl"));
+        foreach (var file in _provider.Files
+            .Where(file => file.Key.Contains("/Maps/MainWorld_5/", StringComparison.OrdinalIgnoreCase)
+                && file.Key.EndsWith(".umap", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(file => file.Key, StringComparer.Ordinal).ToArray())
+        {
+            var cell = Path.GetFileNameWithoutExtension(file.Key);
+            try
+            {
+                foreach (var export in _provider.LoadPackage(file.Value).ExportsLazy)
+                {
+                    try
+                    {
+                        var actor = export.Value;
+                        if (!actor.ExportType.StartsWith("BP_", StringComparison.OrdinalIgnoreCase)
+                            || !actor.TryGetValue(out UObject root, "RootComponent")) continue;
+                        var location = root.GetOrDefault<FVector>("RelativeLocation");
+                        writer.WriteLine(JsonConvert.SerializeObject(new
+                        {
+                            cell, type = actor.ExportType, name = actor.Name,
+                            x = location.X, y = location.Y, z = location.Z,
+                            attached = root.TryGetValue(out UObject _, "AttachParent"),
+                            actor,
+                        }, Formatting.None));
+                        written++;
+                    }
+                    catch (Exception exception)
+                    {
+                        failures.Add($"{cell}\t{exception.GetType().Name}: {exception.Message}");
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                failures.Add($"{cell}\t{exception.GetType().Name}: {exception.Message}");
+            }
+        }
+        File.WriteAllLines(Path.Combine(outputDirectory, "placement-failures.txt"), failures);
         return (written, failures.Count);
     }
 
